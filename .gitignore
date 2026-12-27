@@ -2,7 +2,8 @@ node_modules/
 .next/
 .env*.local
 .env
-convex/_generated/
+# convex/_generated stubs are committed so CI/demo builds pass without codegen;
+# `npx convex dev` replaces them with real generated types locally.
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
