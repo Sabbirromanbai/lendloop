@@ -100,6 +100,16 @@ export default function LendLoopApp({
             </div>
           </section>
 
+          <section className="steps" aria-label="How it works">
+            <div className="step"><span className="stepNum">1</span><div><strong>Find a tool nearby</strong><span>Browse what neighbours are lending, filtered by category.</span></div></div>
+            <div className="step"><span className="stepNum">2</span><div><strong>Request and agree</strong><span>Pick your days. The owner approves or declines — no guesswork.</span></div></div>
+            <div className="step"><span className="stepNum">3</span><div><strong>Return on time</strong><span>Due dates and gentle reminders keep every loan on track.</span></div></div>
+          </section>
+
+          <div className="sectionHead">
+            <h2>Available near you</h2>
+            <p>{tools.length} of {data.tools.length} tools shown</p>
+          </div>
           <div className="chips" role="tablist" aria-label="Categories">
             {CATEGORIES.map((c) => (
               <button key={c} className={category === c ? "chip on" : "chip"} onClick={() => setCategory(c)}>{c}</button>
