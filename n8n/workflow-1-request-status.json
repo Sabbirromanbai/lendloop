@@ -1,0 +1,139 @@
+{
+  "name": "LendLoop 1 \u2014 Request status notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop/request-status",
+        "responseMode": "responseNode"
+      },
+      "id": "a1",
+      "name": "Webhook: request status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "lendloop-request-status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify HMAC-SHA256 signature from Convex. Secret: n8n credential/env only.\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WEBHOOK_SECRET not set in n8n env/credentials');\nconst raw = JSON.stringify($input.first().json.body ?? $input.first().json);\nconst provided = ($input.first().json.headers?.['x-lendloop-signature'] ?? '').replace(/^sha256=/,'');\nconst expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nif (provided.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected))) {\n  throw new Error('Invalid webhook signature');\n}\nreturn $input.all();"
+      },
+      "id": "a2",
+      "name": "Verify HMAC signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body ?? $input.first().json;\n// Minimised payload contract from Convex: {eventId,type,requestId,toolTitle,\n// borrowerEmail,borrowerName,ownerName,status}. No addresses/full records.\nconst subject = b.status === 'approved'\n  ? `Approved: you can borrow ${b.toolTitle}`\n  : `Update on your request for ${b.toolTitle}`;\nconst text = `Hello ${b.borrowerName},\\n\\nYour request for \"${b.toolTitle}\" was ${b.status} by ${b.ownerName}.\\n\\n\u2014 LendLoop`;\nreturn [{ json: { to: b.borrowerEmail, subject, text, eventId: b.eventId } }];"
+      },
+      "id": "a3",
+      "name": "Build notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "lendloop@example.com",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "text": "={{ $json.text }}"
+      },
+      "id": "a4",
+      "name": "Send email (SMTP credential)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_SMTP_CREDENTIAL_ID",
+          "name": "LendLoop SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, eventId: $json.eventId }) }}"
+      },
+      "id": "a5",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: request status": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC signature": {
+      "main": [
+        [
+          {
+            "node": "Build notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build notification": {
+      "main": [
+        [
+          {
+            "node": "Send email (SMTP credential)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email (SMTP credential)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID",
+    "timezone": "Asia/Dhaka"
+  },
+  "meta": {
+    "notes": "Convex -> n8n. Signed HMAC-SHA256 (x-lendloop-signature). Retries on email node; failures go to error workflow."
+  }
+}

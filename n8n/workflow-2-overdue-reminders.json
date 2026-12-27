@@ -1,0 +1,280 @@
+{
+  "name": "LendLoop 2 \u2014 Daily overdue reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "b1",
+      "name": "Daily 09:00 schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { eventId: 'overdue-check-' + new Date().toISOString().slice(0,10) } }];"
+      },
+      "id": "b2",
+      "name": "Prepare signed request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sign outbound call to Convex with the shared secret (env/credential only).\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WEBHOOK_SECRET not set');\nconst body = $input.first().json;\nconst raw = JSON.stringify(body);\nconst sig = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nreturn [{ json: { ...body, _raw: raw, _signature: 'sha256=' + sig } }];"
+      },
+      "id": "b3",
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/n8n/overdue-loans' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json._signature }}"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json._raw }}"
+      },
+      "id": "b4",
+      "name": "POST Convex /n8n/overdue-loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 10000
+    },
+    {
+      "parameters": {
+        "jsCode": "const loans = $input.first().json.loans ?? [];\n// Idempotent eventId per loan per day: retries never double-remind.\nconst today = new Date().toISOString().slice(0,10);\nreturn loans.map(l => ({ json: { ...l, eventId: `reminder-${l.requestId}-${today}` } }));"
+      },
+      "id": "b5",
+      "name": "Split overdue loans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "lendloop@example.com",
+        "toEmail": "={{ $json.borrowerEmail }}",
+        "subject": "={{ 'Friendly reminder: ' + $json.toolTitle + ' is overdue' }}",
+        "text": "={{ 'Hello ' + $json.borrowerName + ',\\n\\nThe ' + $json.toolTitle + ' you borrowed was due on ' + new Date($json.dueDate).toDateString() + '. Please return it or message the owner.\\n\\n\u2014 LendLoop' }}"
+      },
+      "id": "b6",
+      "name": "Email borrower reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_WITH_SMTP_CREDENTIAL_ID",
+          "name": "LendLoop SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$('Split overdue loans').item.json; return [{ json:{ eventId:j.eventId, requestId:j.requestId } }];"
+      },
+      "id": "b7",
+      "name": "Prepare ack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sign outbound call to Convex with the shared secret (env/credential only).\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WEBHOOK_SECRET not set');\nconst body = $input.first().json;\nconst raw = JSON.stringify(body);\nconst sig = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nreturn [{ json: { ...body, _raw: raw, _signature: 'sha256=' + sig } }];"
+      },
+      "id": "b8",
+      "name": "Sign ack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/n8n/reminder-ack' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json._signature }}"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json._raw }}"
+      },
+      "id": "b9",
+      "name": "POST Convex /n8n/reminder-ack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 10000
+    }
+  ],
+  "connections": {
+    "Daily 09:00 schedule": {
+      "main": [
+        [
+          {
+            "node": "Prepare signed request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare signed request": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "POST Convex /n8n/overdue-loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Convex /n8n/overdue-loans": {
+      "main": [
+        [
+          {
+            "node": "Split overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Email borrower reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email borrower reminder": {
+      "main": [
+        [
+          {
+            "node": "Prepare ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare ack": {
+      "main": [
+        [
+          {
+            "node": "Sign ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign ack": {
+      "main": [
+        [
+          {
+            "node": "POST Convex /n8n/reminder-ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID",
+    "timezone": "Asia/Dhaka"
+  },
+  "meta": {
+    "notes": "n8n -> Convex signed calls; idempotent reminder ack via eventId; retries + error workflow."
+  }
+}
